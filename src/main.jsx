@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
-const API=import.meta.env.VITE_API_URL||"http://localhost:5000/api";
+const API=import.meta.env.VITE_API_URL || "https://hireflow-rji8.onrender.com/api";
 const api=axios.create({baseURL:API});
 api.interceptors.request.use(c=>{const t=localStorage.getItem("token");if(t)c.headers.Authorization=`Bearer ${t}`;return c});
 const user=()=>JSON.parse(localStorage.getItem("user")||"null");
