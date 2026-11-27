@@ -1,0 +1,789 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  ExternalLink,
+  LayoutGrid,
+  Plus,
+  Trash2,
+  Video,
+  XCircle,
+} from "lucide-react";
+import { AppShell, PageHeader } from "../components/layout/AppShell";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { StatusBadge } from "../components/ui/Badge";
+import { ConfirmDialog, Modal } from "../components/ui/Modal";
+import {
+  CardGridSkeleton,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  FilterSelect,
+} from "../components/ui/DataDisplay";
+import {
+  InputField,
+  SelectField,
+  TextareaField,
+} from "../components/ui/FormFields";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { api, getErrorMessage, getInitials } from "../lib/api";
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function InterviewsPage() {
+  const { isStaff } = useAuth();
+  const toast = useToast();
+  const [searchParams] = useSearchParams();
+
+  const [interviews, setInterviews] = useState([]);
+  const [eligibleApps, setEligibleApps] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [viewMode, setViewMode] = useState("cards");
+  const [search, setSearch] = useState("");
+  const [resultFilter, setResultFilter] = useState("");
+
+  // Schedule Modal
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduleForm, setScheduleForm] = useState({
+    application: searchParams.get("applicationId") || "",
+    date: "",
+    time: "",
+    mode: "Online",
+    meetingLink: "",
+    notes: "",
+  });
+
+  // Detail / Feedback / Reschedule Modal
+  const [selectedIv, setSelectedIv] = useState(null);
+  const [editForm, setEditForm] = useState({
+    date: "",
+    time: "",
+    mode: "Online",
+    meetingLink: "",
+    notes: "",
+    feedback: "",
+    result: "Pending",
+  });
+  const [savingIv, setSavingIv] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // Calendar Month State
+  const [calCursor, setCalCursor] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+
+  useEffect(() => {
+    const appId = searchParams.get("applicationId");
+    if (appId && isStaff) {
+      setScheduleForm((prev) => ({ ...prev, application: appId }));
+      setScheduleOpen(true);
+    }
+  }, [searchParams, isStaff]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const ivPromise = api.get(isStaff ? "/interviews" : "/interviews/my");
+      const appsPromise = isStaff
+        ? api.get("/applications")
+        : Promise.resolve({ data: [] });
+      const [ivRes, appRes] = await Promise.all([ivPromise, appsPromise]);
+      setInterviews(Array.isArray(ivRes.data) ? ivRes.data : []);
+      if (isStaff) {
+        const allApps = Array.isArray(appRes.data) ? appRes.data : [];
+        setEligibleApps(
+          allApps.filter(
+            (a) => !["Rejected", "Hired"].includes(a.status)
+          )
+        );
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Unable to load interviews."));
+    } finally {
+      setLoading(false);
+    }
+  }, [isStaff]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return interviews.filter((iv) => {
+      if (resultFilter && (iv.result || "Pending") !== resultFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = [
+          iv.application?.candidate?.name,
+          iv.application?.job?.title,
+          iv.mode,
+          iv.date,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [interviews, search, resultFilter]);
+
+  const handleSchedule = async (e) => {
+    e.preventDefault();
+    if (!scheduleForm.application || !scheduleForm.date || !scheduleForm.time) {
+      toast.warning("Missing details", "Select a candidate, date, and time.");
+      return;
+    }
+    setScheduling(true);
+    try {
+      await api.post("/interviews", scheduleForm);
+      toast.success("Interview scheduled", "Candidate pipeline updated.");
+      setScheduleForm({
+        application: "",
+        date: "",
+        time: "",
+        mode: "Online",
+        meetingLink: "",
+        notes: "",
+      });
+      setScheduleOpen(false);
+      loadData();
+    } catch (err) {
+      toast.error("Scheduling failed", getErrorMessage(err));
+    } finally {
+      setScheduling(false);
+    }
+  };
+
+  const openDetailModal = (iv) => {
+    setSelectedIv(iv);
+    setEditForm({
+      date: iv.date || "",
+      time: iv.time || "",
+      mode: iv.mode || "Online",
+      meetingLink: iv.meetingLink || "",
+      notes: iv.notes || "",
+      feedback: iv.feedback || "",
+      result: iv.result || "Pending",
+    });
+  };
+
+  const handleSaveInterview = async (overrideResult) => {
+    if (!selectedIv) return;
+    setSavingIv(true);
+    const payload = {
+      ...editForm,
+      result: overrideResult ?? editForm.result,
+    };
+    try {
+      await api.put(`/interviews/${selectedIv._id}`, payload);
+      toast.success("Interview updated", "Outcome and details saved.");
+      setSelectedIv(null);
+      loadData();
+    } catch (err) {
+      toast.error("Update failed", getErrorMessage(err));
+    } finally {
+      setSavingIv(false);
+    }
+  };
+
+  const handleCancelInterview = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    try {
+      await api.delete(`/interviews/${cancelTarget._id}`);
+      toast.success("Interview cancelled", "The session has been removed.");
+      setCancelTarget(null);
+      setSelectedIv(null);
+      loadData();
+    } catch (err) {
+      toast.error("Cancellation failed", getErrorMessage(err));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  // Calendar grid computation
+  const calendarDays = useMemo(() => {
+    const year = calCursor.getFullYear();
+    const month = calCursor.getMonth();
+    const firstDayIdx = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+
+    for (let i = 0; i < firstDayIdx; i++) {
+      cells.push({ empty: true, key: `empty-${i}` });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(
+        d
+      ).padStart(2, "0")}`;
+      const dayIvs = filtered.filter((iv) => iv.date === dateStr);
+      cells.push({ day: d, dateStr, interviews: dayIvs, key: dateStr });
+    }
+    return cells;
+  }, [calCursor, filtered]);
+
+  const monthTitle = calCursor.toLocaleString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+
+  return (
+    <AppShell>
+      <PageHeader
+        kicker="Interview Center"
+        title="Interviews & Schedules"
+        description={
+          isStaff
+            ? "Schedule candidate conversations, manage the calendar, and record feedback."
+            : "View your upcoming interviews, meeting links, and interviewer feedback."
+        }
+        action={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-control border border-line bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "cards"
+                    ? "bg-navy text-white"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("calendar")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "calendar"
+                    ? "bg-navy text-white"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                Calendar
+              </button>
+            </div>
+            {isStaff && (
+              <Button onClick={() => setScheduleOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Schedule Interview
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <div className="space-y-5">
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search by candidate, position, or mode..."
+          hasActiveFilters={Boolean(search || resultFilter)}
+          onReset={() => {
+            setSearch("");
+            setResultFilter("");
+          }}
+        >
+          <FilterSelect value={resultFilter} onChange={setResultFilter}>
+            <option value="">All outcomes</option>
+            <option value="Pending">Pending</option>
+            <option value="Selected">Selected</option>
+            <option value="Rejected">Rejected</option>
+          </FilterSelect>
+        </FilterBar>
+
+        {error ? (
+          <ErrorState description={error} onRetry={loadData} />
+        ) : loading ? (
+          <CardGridSkeleton count={4} />
+        ) : viewMode === "calendar" ? (
+          <Card padding="p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-heading text-lg font-bold text-navy">
+                {monthTitle}
+              </h2>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setCalCursor(
+                      (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
+                    )
+                  }
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const n = new Date();
+                    setCalCursor(new Date(n.getFullYear(), n.getMonth(), 1));
+                  }}
+                >
+                  Today
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setCalCursor(
+                      (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
+                    )
+                  }
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <div className="min-w-[680px]">
+                <div className="grid grid-cols-7 border-b border-line pb-2 text-center text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  {WEEKDAYS.map((w) => (
+                    <div key={w}>{w}</div>
+                  ))}
+                </div>
+                <div className="mt-2 grid grid-cols-7 gap-1.5">
+                  {calendarDays.map((cell) =>
+                    cell.empty ? (
+                      <div
+                        key={cell.key}
+                        className="min-h-[96px] rounded-lg bg-canvas/40"
+                      />
+                    ) : (
+                      <div
+                        key={cell.key}
+                        className="min-h-[96px] rounded-lg border border-line bg-white p-2"
+                      >
+                        <div className="text-right text-xs font-semibold text-ink-muted tabular-nums">
+                          {cell.day}
+                        </div>
+                        <div className="mt-1 space-y-1">
+                          {cell.interviews.map((iv) => (
+                            <button
+                              key={iv._id}
+                              type="button"
+                              onClick={() => openDetailModal(iv)}
+                              className="block w-full truncate rounded bg-brand-soft px-1.5 py-1 text-left text-[11px] font-semibold text-brand hover:bg-indigo-100"
+                            >
+                              {iv.time} ·{" "}
+                              {isStaff
+                                ? iv.application?.candidate?.name || "Candidate"
+                                : iv.application?.job?.title || "Interview"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={CalendarDays}
+            title="No interviews scheduled"
+            description={
+              isStaff
+                ? "Schedule an interview with any active candidate to populate your calendar."
+                : "Your scheduled interviews and meeting details will appear here."
+            }
+            action={
+              isStaff && (
+                <Button onClick={() => setScheduleOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  Schedule Interview
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {filtered.map((iv) => (
+              <Card key={iv._id} className="flex flex-col justify-between">
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-brand">
+                        Interview Session
+                      </p>
+                      <h2 className="mt-1 font-heading text-lg font-bold text-navy">
+                        {iv.application?.job?.title || "Position"}
+                      </h2>
+                    </div>
+                    <StatusBadge status={iv.result || "Pending"} />
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-control border border-line bg-canvas/70 p-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        Date
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-ink tabular-nums">
+                        <CalendarDays className="h-3.5 w-3.5 text-brand" />
+                        {iv.date}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        Time
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-ink tabular-nums">
+                        <Clock3 className="h-3.5 w-3.5 text-brand" />
+                        {iv.time}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        Mode
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-ink">
+                        <Video className="h-3.5 w-3.5 text-brand" />
+                        {iv.mode}
+                      </p>
+                    </div>
+                  </div>
+
+                  {iv.application?.candidate && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand">
+                        {getInitials(iv.application.candidate.name)}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-ink">
+                          {iv.application.candidate.name}
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          {iv.application.candidate.email}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {iv.notes && (
+                    <p className="mt-3 text-xs text-ink-muted">
+                      <strong className="text-ink">Notes:</strong> {iv.notes}
+                    </p>
+                  )}
+
+                  {iv.feedback && (
+                    <div className="mt-3 rounded-lg border border-line-subtle bg-canvas px-3 py-2 text-xs text-ink">
+                      <strong className="text-ink-muted">Feedback:</strong>{" "}
+                      {iv.feedback}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-4">
+                  {iv.meetingLink ? (
+                    <a
+                      href={iv.meetingLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-soft px-3 py-1.5 text-xs font-semibold text-brand hover:bg-indigo-100"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      Join Meeting
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    <span className="text-xs text-ink-subtle">
+                      No meeting link provided
+                    </span>
+                  )}
+
+                  {isStaff && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => openDetailModal(iv)}
+                      >
+                        Manage / Feedback
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => setCancelTarget(iv)}
+                        aria-label="Cancel interview"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Schedule Interview Modal */}
+      <Modal
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        title="Schedule an Interview"
+        subtitle="Select an active application and assign date, time and meeting details."
+      >
+        <form onSubmit={handleSchedule} className="space-y-4">
+          <SelectField
+            label="Candidate & Position"
+            required
+            value={scheduleForm.application}
+            onChange={(e) =>
+              setScheduleForm({ ...scheduleForm, application: e.target.value })
+            }
+          >
+            <option value="">Select candidate / position...</option>
+            {eligibleApps.map((a) => (
+              <option key={a._id} value={a._id}>
+                {a.candidate?.name || "Candidate"} — {a.job?.title || "Position"} (
+                {a.status})
+              </option>
+            ))}
+          </SelectField>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <InputField
+              label="Interview date"
+              type="date"
+              required
+              value={scheduleForm.date}
+              onChange={(e) =>
+                setScheduleForm({ ...scheduleForm, date: e.target.value })
+              }
+            />
+            <InputField
+              label="Interview time"
+              type="time"
+              required
+              value={scheduleForm.time}
+              onChange={(e) =>
+                setScheduleForm({ ...scheduleForm, time: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              label="Mode"
+              value={scheduleForm.mode}
+              onChange={(e) =>
+                setScheduleForm({ ...scheduleForm, mode: e.target.value })
+              }
+            >
+              <option value="Online">Online (Video)</option>
+              <option value="Offline">Offline (In-person)</option>
+              <option value="Phone">Phone Screen</option>
+            </SelectField>
+            <InputField
+              label="Meeting link / Location"
+              placeholder="https://meet.google.com/..."
+              value={scheduleForm.meetingLink}
+              onChange={(e) =>
+                setScheduleForm({ ...scheduleForm, meetingLink: e.target.value })
+              }
+            />
+          </div>
+
+          <TextareaField
+            label="Interviewer notes"
+            hint="Optional"
+            rows={3}
+            placeholder="Topics to cover, panel members, or preparation instructions..."
+            value={scheduleForm.notes}
+            onChange={(e) =>
+              setScheduleForm({ ...scheduleForm, notes: e.target.value })
+            }
+          />
+
+          <div className="flex justify-end gap-2.5 pt-2">
+            <Button
+              variant="secondary"
+              onClick={() => setScheduleOpen(false)}
+              disabled={scheduling}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={scheduling}>
+              Confirm Schedule
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Manage / Feedback Modal */}
+      <Modal
+        open={Boolean(selectedIv)}
+        onClose={() => setSelectedIv(null)}
+        title="Manage Interview & Feedback"
+        subtitle={
+          selectedIv
+            ? `${selectedIv.application?.candidate?.name || "Candidate"} — ${
+                selectedIv.application?.job?.title || "Position"
+              }`
+            : ""
+        }
+        footer={
+          selectedIv && (
+            <>
+              {isStaff && (
+                <Button
+                  variant="danger"
+                  onClick={() => setCancelTarget(selectedIv)}
+                  disabled={savingIv}
+                  className="mr-auto"
+                >
+                  Cancel Interview
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => setSelectedIv(null)}
+                disabled={savingIv}
+              >
+                Close
+              </Button>
+              {isStaff && (
+                <>
+                  <Button
+                    variant="danger"
+                    loading={savingIv}
+                    onClick={() => handleSaveInterview("Rejected")}
+                  >
+                    <XCircle className="h-4 w-4" />
+                    Reject
+                  </Button>
+                  <Button
+                    variant="success"
+                    loading={savingIv}
+                    onClick={() => handleSaveInterview("Selected")}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Mark Selected
+                  </Button>
+                  <Button
+                    loading={savingIv}
+                    onClick={() => handleSaveInterview()}
+                  >
+                    Save Details
+                  </Button>
+                </>
+              )}
+            </>
+          )
+        }
+      >
+        {selectedIv && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <InputField
+                label="Date"
+                type="date"
+                value={editForm.date}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, date: e.target.value })
+                }
+              />
+              <InputField
+                label="Time"
+                type="time"
+                value={editForm.time}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, time: e.target.value })
+                }
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <SelectField
+                label="Mode"
+                value={editForm.mode}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, mode: e.target.value })
+                }
+              >
+                <option value="Online">Online</option>
+                <option value="Offline">Offline</option>
+                <option value="Phone">Phone</option>
+              </SelectField>
+              <SelectField
+                label="Outcome"
+                value={editForm.result}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, result: e.target.value })
+                }
+              >
+                <option value="Pending">Pending</option>
+                <option value="Selected">Selected</option>
+                <option value="Rejected">Rejected</option>
+              </SelectField>
+            </div>
+            <InputField
+              label="Meeting link"
+              value={editForm.meetingLink}
+              disabled={!isStaff}
+              onChange={(e) =>
+                setEditForm({ ...editForm, meetingLink: e.target.value })
+              }
+            />
+            <TextareaField
+              label="Session notes"
+              rows={2}
+              value={editForm.notes}
+              disabled={!isStaff}
+              onChange={(e) =>
+                setEditForm({ ...editForm, notes: e.target.value })
+              }
+            />
+            <TextareaField
+              label="Interviewer feedback"
+              rows={4}
+              placeholder="Summarize technical strengths, communication, and hiring recommendation..."
+              value={editForm.feedback}
+              disabled={!isStaff}
+              onChange={(e) =>
+                setEditForm({ ...editForm, feedback: e.target.value })
+              }
+            />
+          </div>
+        )}
+      </Modal>
+
+      {/* Cancel Confirm */}
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={handleCancelInterview}
+        loading={cancelling}
+        title="Cancel this interview?"
+        description="This removes the scheduled interview from the calendar."
+        confirmLabel="Cancel interview"
+      />
+    </AppShell>
+  );
+}
