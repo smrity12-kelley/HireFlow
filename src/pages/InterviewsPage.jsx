@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  BellRing,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -10,6 +11,7 @@ import {
   LayoutGrid,
   Plus,
   Trash2,
+  User,
   Video,
   XCircle,
 } from "lucide-react";
@@ -36,6 +38,13 @@ import { api, getErrorMessage, getInitials } from "../lib/api";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+function toDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function InterviewsPage() {
   const { isStaff } = useAuth();
   const toast = useToast();
@@ -47,10 +56,12 @@ export function InterviewsPage() {
   const [error, setError] = useState("");
 
   const [viewMode, setViewMode] = useState("cards");
+  const [calScale, setCalScale] = useState("month"); // day | week | month
+  const [calDate, setCalDate] = useState(() => new Date());
+
   const [search, setSearch] = useState("");
   const [resultFilter, setResultFilter] = useState("");
 
-  // Schedule Modal
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [scheduleForm, setScheduleForm] = useState({
@@ -59,29 +70,36 @@ export function InterviewsPage() {
     time: "",
     mode: "Online",
     meetingLink: "",
+    interviewerName: "",
+    interviewerEmail: "",
     notes: "",
   });
 
-  // Detail / Feedback / Reschedule Modal
   const [selectedIv, setSelectedIv] = useState(null);
   const [editForm, setEditForm] = useState({
     date: "",
     time: "",
     mode: "Online",
     meetingLink: "",
+    interviewerName: "",
+    interviewerEmail: "",
     notes: "",
     feedback: "",
     result: "Pending",
+    evaluation: {
+      technicalKnowledge: 4,
+      communication: 4,
+      problemSolving: 4,
+      roleSuitability: 4,
+      relevantExperience: 4,
+      strengths: "",
+      improvements: "",
+      recommendation: "Hire",
+    },
   });
   const [savingIv, setSavingIv] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
-
-  // Calendar Month State
-  const [calCursor, setCalCursor] = useState(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  });
 
   useEffect(() => {
     const appId = searchParams.get("applicationId");
@@ -104,9 +122,7 @@ export function InterviewsPage() {
       if (isStaff) {
         const allApps = Array.isArray(appRes.data) ? appRes.data : [];
         setEligibleApps(
-          allApps.filter(
-            (a) => !["Rejected", "Hired"].includes(a.status)
-          )
+          allApps.filter((a) => !["Rejected", "Hired"].includes(a.status))
         );
       }
     } catch (err) {
@@ -130,6 +146,7 @@ export function InterviewsPage() {
         const hay = [
           iv.application?.candidate?.name,
           iv.application?.job?.title,
+          iv.interviewerName,
           iv.mode,
           iv.date,
         ]
@@ -141,6 +158,19 @@ export function InterviewsPage() {
       return true;
     });
   }, [interviews, search, resultFilter]);
+
+  const upcomingReminders = useMemo(() => {
+    const today = toDateStr(new Date());
+    const twoDaysOut = new Date();
+    twoDaysOut.setDate(twoDaysOut.getDate() + 2);
+    const maxStr = toDateStr(twoDaysOut);
+    return interviews.filter(
+      (iv) =>
+        (iv.result || "Pending") === "Pending" &&
+        iv.date >= today &&
+        iv.date <= maxStr
+    );
+  }, [interviews]);
 
   const handleSchedule = async (e) => {
     e.preventDefault();
@@ -158,12 +188,14 @@ export function InterviewsPage() {
         time: "",
         mode: "Online",
         meetingLink: "",
+        interviewerName: "",
+        interviewerEmail: "",
         notes: "",
       });
       setScheduleOpen(false);
       loadData();
     } catch (err) {
-      toast.error("Scheduling failed", getErrorMessage(err));
+      toast.error("Scheduling conflict or error", getErrorMessage(err));
     } finally {
       setScheduling(false);
     }
@@ -176,9 +208,21 @@ export function InterviewsPage() {
       time: iv.time || "",
       mode: iv.mode || "Online",
       meetingLink: iv.meetingLink || "",
+      interviewerName: iv.interviewerName || "",
+      interviewerEmail: iv.interviewerEmail || "",
       notes: iv.notes || "",
       feedback: iv.feedback || "",
       result: iv.result || "Pending",
+      evaluation: {
+        technicalKnowledge: iv.evaluation?.technicalKnowledge || 4,
+        communication: iv.evaluation?.communication || 4,
+        problemSolving: iv.evaluation?.problemSolving || 4,
+        roleSuitability: iv.evaluation?.roleSuitability || 4,
+        relevantExperience: iv.evaluation?.relevantExperience || 4,
+        strengths: iv.evaluation?.strengths || "",
+        improvements: iv.evaluation?.improvements || "",
+        recommendation: iv.evaluation?.recommendation || "Hire",
+      },
     });
   };
 
@@ -217,10 +261,20 @@ export function InterviewsPage() {
     }
   };
 
-  // Calendar grid computation
+  // Calendar navigation helpers
+  const stepCalendar = (dir) => {
+    setCalDate((prev) => {
+      const next = new Date(prev);
+      if (calScale === "day") next.setDate(next.getDate() + dir);
+      else if (calScale === "week") next.setDate(next.getDate() + dir * 7);
+      else next.setMonth(next.getMonth() + dir);
+      return next;
+    });
+  };
+
   const calendarDays = useMemo(() => {
-    const year = calCursor.getFullYear();
-    const month = calCursor.getMonth();
+    const year = calDate.getFullYear();
+    const month = calDate.getMonth();
     const firstDayIdx = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const cells = [];
@@ -232,25 +286,57 @@ export function InterviewsPage() {
       const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(
         d
       ).padStart(2, "0")}`;
-      const dayIvs = filtered.filter((iv) => iv.date === dateStr);
-      cells.push({ day: d, dateStr, interviews: dayIvs, key: dateStr });
+      cells.push({
+        day: d,
+        dateStr,
+        interviews: filtered.filter((iv) => iv.date === dateStr),
+        key: dateStr,
+      });
     }
     return cells;
-  }, [calCursor, filtered]);
+  }, [calDate, filtered]);
 
-  const monthTitle = calCursor.toLocaleString("en-US", {
-    month: "long",
-    year: "numeric",
-  });
+  const weekDays = useMemo(() => {
+    const start = new Date(calDate);
+    start.setDate(start.getDate() - start.getDay());
+    return Array.from({ length: 7 }).map((_, i) => {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const dateStr = toDateStr(d);
+      return {
+        label: d.toLocaleDateString("en-US", { weekday: "short", day: "numeric" }),
+        dateStr,
+        interviews: filtered.filter((iv) => iv.date === dateStr),
+      };
+    });
+  }, [calDate, filtered]);
+
+  const selectedDayStr = toDateStr(calDate);
+  const dayInterviews = useMemo(
+    () => filtered.filter((iv) => iv.date === selectedDayStr),
+    [filtered, selectedDayStr]
+  );
+
+  const calHeaderTitle =
+    calScale === "day"
+      ? calDate.toLocaleDateString("en-US", {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })
+      : calScale === "week"
+      ? `Week of ${weekDays[0]?.dateStr}`
+      : calDate.toLocaleString("en-US", { month: "long", year: "numeric" });
 
   return (
     <AppShell>
       <PageHeader
         kicker="Interview Center"
-        title="Interviews & Schedules"
+        title="Interviews & Calendar"
         description={
           isStaff
-            ? "Schedule candidate conversations, manage the calendar, and record feedback."
+            ? "Schedule candidate sessions, assign interviewers, and record outcomes across Day, Week, and Month views."
             : "View your upcoming interviews, meeting links, and interviewer feedback."
         }
         action={
@@ -292,10 +378,27 @@ export function InterviewsPage() {
       />
 
       <div className="space-y-5">
+        {upcomingReminders.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-indigo-200 bg-brand-soft px-4 py-3 text-sm">
+            <div className="flex items-center gap-2.5">
+              <BellRing className="h-4 w-4 text-brand" />
+              <span className="font-semibold text-navy">
+                Upcoming reminder:
+              </span>
+              <span className="text-ink-muted">
+                {upcomingReminders.length} pending interview
+                {upcomingReminders.length === 1 ? "" : "s"} in the next 48 hours
+                (next: {upcomingReminders[0].date} at{" "}
+                {upcomingReminders[0].time}).
+              </span>
+            </div>
+          </div>
+        )}
+
         <FilterBar
           searchValue={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Search by candidate, position, or mode..."
+          searchPlaceholder="Search by candidate, position, interviewer, or mode..."
           hasActiveFilters={Boolean(search || resultFilter)}
           onReset={() => {
             setSearch("");
@@ -316,89 +419,162 @@ export function InterviewsPage() {
           <CardGridSkeleton count={4} />
         ) : viewMode === "calendar" ? (
           <Card padding="p-5">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-heading text-lg font-bold text-navy">
-                {monthTitle}
+                {calHeaderTitle}
               </h2>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    setCalCursor(
-                      (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
-                    )
-                  }
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const n = new Date();
-                    setCalCursor(new Date(n.getFullYear(), n.getMonth(), 1));
-                  }}
-                >
-                  Today
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    setCalCursor(
-                      (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
-                    )
-                  }
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-xs font-semibold">
+                  {["day", "week", "month"].map((scale) => (
+                    <button
+                      key={scale}
+                      type="button"
+                      onClick={() => setCalScale(scale)}
+                      className={`rounded-md px-2.5 py-1 capitalize transition-colors ${
+                        calScale === scale
+                          ? "bg-white text-navy shadow-sm"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {scale}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => stepCalendar(-1)}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setCalDate(new Date())}
+                  >
+                    Today
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => stepCalendar(1)}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <div className="min-w-[680px]">
-                <div className="grid grid-cols-7 border-b border-line pb-2 text-center text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  {WEEKDAYS.map((w) => (
-                    <div key={w}>{w}</div>
+            {calScale === "day" ? (
+              dayInterviews.length === 0 ? (
+                <EmptyState
+                  icon={CalendarDays}
+                  title="No interviews on this day"
+                  description={`Nothing scheduled for ${selectedDayStr}.`}
+                />
+              ) : (
+                <div className="space-y-3">
+                  {dayInterviews.map((iv) => (
+                    <div
+                      key={iv._id}
+                      onClick={() => openDetailModal(iv)}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-canvas/50 p-4 hover:border-brand/40"
+                    >
+                      <div>
+                        <p className="font-heading text-sm font-bold text-navy">
+                          {iv.time} — {iv.application?.job?.title || "Position"}
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          {iv.application?.candidate?.name || "Candidate"} ·{" "}
+                          {iv.mode}
+                          {iv.interviewerName
+                            ? ` · Interviewer: ${iv.interviewerName}`
+                            : ""}
+                        </p>
+                      </div>
+                      <StatusBadge status={iv.result || "Pending"} />
+                    </div>
                   ))}
                 </div>
-                <div className="mt-2 grid grid-cols-7 gap-1.5">
-                  {calendarDays.map((cell) =>
-                    cell.empty ? (
-                      <div
-                        key={cell.key}
-                        className="min-h-[96px] rounded-lg bg-canvas/40"
-                      />
-                    ) : (
-                      <div
-                        key={cell.key}
-                        className="min-h-[96px] rounded-lg border border-line bg-white p-2"
-                      >
-                        <div className="text-right text-xs font-semibold text-ink-muted tabular-nums">
-                          {cell.day}
-                        </div>
-                        <div className="mt-1 space-y-1">
-                          {cell.interviews.map((iv) => (
-                            <button
-                              key={iv._id}
-                              type="button"
-                              onClick={() => openDetailModal(iv)}
-                              className="block w-full truncate rounded bg-brand-soft px-1.5 py-1 text-left text-[11px] font-semibold text-brand hover:bg-indigo-100"
-                            >
-                              {iv.time} ·{" "}
-                              {isStaff
-                                ? iv.application?.candidate?.name || "Candidate"
-                                : iv.application?.job?.title || "Interview"}
-                            </button>
-                          ))}
-                        </div>
+              )
+            ) : calScale === "week" ? (
+              <div className="overflow-x-auto">
+                <div className="grid min-w-[680px] grid-cols-7 gap-2">
+                  {weekDays.map((wd) => (
+                    <div
+                      key={wd.dateStr}
+                      className="min-h-[200px] rounded-control border border-line bg-canvas/30 p-2"
+                    >
+                      <div className="border-b border-line-subtle pb-1.5 text-center text-xs font-bold text-navy">
+                        {wd.label}
                       </div>
-                    )
-                  )}
+                      <div className="mt-2 space-y-1.5">
+                        {wd.interviews.map((iv) => (
+                          <button
+                            key={iv._id}
+                            type="button"
+                            onClick={() => openDetailModal(iv)}
+                            className="block w-full rounded bg-brand-soft p-2 text-left text-[11px] font-semibold text-brand hover:bg-indigo-100"
+                          >
+                            <p className="tabular-nums">{iv.time}</p>
+                            <p className="truncate">
+                              {isStaff
+                                ? iv.application?.candidate?.name
+                                : iv.application?.job?.title}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <div className="min-w-[680px]">
+                  <div className="grid grid-cols-7 border-b border-line pb-2 text-center text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    {WEEKDAYS.map((w) => (
+                      <div key={w}>{w}</div>
+                    ))}
+                  </div>
+                  <div className="mt-2 grid grid-cols-7 gap-1.5">
+                    {calendarDays.map((cell) =>
+                      cell.empty ? (
+                        <div
+                          key={cell.key}
+                          className="min-h-[96px] rounded-lg bg-canvas/40"
+                        />
+                      ) : (
+                        <div
+                          key={cell.key}
+                          className="min-h-[96px] rounded-lg border border-line bg-white p-2"
+                        >
+                          <div className="text-right text-xs font-semibold text-ink-muted tabular-nums">
+                            {cell.day}
+                          </div>
+                          <div className="mt-1 space-y-1">
+                            {cell.interviews.map((iv) => (
+                              <button
+                                key={iv._id}
+                                type="button"
+                                onClick={() => openDetailModal(iv)}
+                                className="block w-full truncate rounded bg-brand-soft px-1.5 py-1 text-left text-[11px] font-semibold text-brand hover:bg-indigo-100"
+                              >
+                                {iv.time} ·{" "}
+                                {isStaff
+                                  ? iv.application?.candidate?.name || "Candidate"
+                                  : iv.application?.job?.title || "Interview"}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </Card>
         ) : filtered.length === 0 ? (
           <EmptyState
@@ -481,8 +657,19 @@ export function InterviewsPage() {
                     </div>
                   )}
 
+                  {iv.interviewerName && (
+                    <p className="mt-3 flex items-center gap-1.5 text-xs text-ink-muted">
+                      <User className="h-3.5 w-3.5 text-brand" />
+                      <span>
+                        <strong className="text-ink">Interviewer:</strong>{" "}
+                        {iv.interviewerName}
+                        {iv.interviewerEmail ? ` (${iv.interviewerEmail})` : ""}
+                      </span>
+                    </p>
+                  )}
+
                   {iv.notes && (
-                    <p className="mt-3 text-xs text-ink-muted">
+                    <p className="mt-2 text-xs text-ink-muted">
                       <strong className="text-ink">Notes:</strong> {iv.notes}
                     </p>
                   )}
@@ -491,6 +678,19 @@ export function InterviewsPage() {
                     <div className="mt-3 rounded-lg border border-line-subtle bg-canvas px-3 py-2 text-xs text-ink">
                       <strong className="text-ink-muted">Feedback:</strong>{" "}
                       {iv.feedback}
+                    </div>
+                  )}
+
+                  {isStaff && iv.evaluation?.recommendation && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                      <span className="rounded bg-brand-soft px-2 py-0.5 font-semibold text-brand">
+                        {iv.evaluation.recommendation}
+                      </span>
+                      <span className="tabular-nums">
+                        Tech {iv.evaluation.technicalKnowledge}/5 · Comm{" "}
+                        {iv.evaluation.communication}/5 · Problem-solving{" "}
+                        {iv.evaluation.problemSolving}/5
+                      </span>
                     </div>
                   )}
                 </div>
@@ -544,7 +744,7 @@ export function InterviewsPage() {
         open={scheduleOpen}
         onClose={() => setScheduleOpen(false)}
         title="Schedule an Interview"
-        subtitle="Select an active application and assign date, time and meeting details."
+        subtitle="Select an application, assign an interviewer, and choose a non-conflicting time."
       >
         <form onSubmit={handleSchedule} className="space-y-4">
           <SelectField
@@ -586,6 +786,32 @@ export function InterviewsPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <InputField
+              label="Interviewer name"
+              placeholder="Vikram Rao"
+              value={scheduleForm.interviewerName}
+              onChange={(e) =>
+                setScheduleForm({
+                  ...scheduleForm,
+                  interviewerName: e.target.value,
+                })
+              }
+            />
+            <InputField
+              label="Interviewer email"
+              type="email"
+              placeholder="vikram@company.com"
+              value={scheduleForm.interviewerEmail}
+              onChange={(e) =>
+                setScheduleForm({
+                  ...scheduleForm,
+                  interviewerEmail: e.target.value,
+                })
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SelectField
               label="Mode"
               value={scheduleForm.mode}
@@ -602,7 +828,10 @@ export function InterviewsPage() {
               placeholder="https://meet.google.com/..."
               value={scheduleForm.meetingLink}
               onChange={(e) =>
-                setScheduleForm({ ...scheduleForm, meetingLink: e.target.value })
+                setScheduleForm({
+                  ...scheduleForm,
+                  meetingLink: e.target.value,
+                })
               }
             />
           </div>
@@ -718,6 +947,25 @@ export function InterviewsPage() {
               />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <InputField
+                label="Interviewer name"
+                value={editForm.interviewerName}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, interviewerName: e.target.value })
+                }
+              />
+              <InputField
+                label="Interviewer email"
+                type="email"
+                value={editForm.interviewerEmail}
+                disabled={!isStaff}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, interviewerEmail: e.target.value })
+                }
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <SelectField
                 label="Mode"
                 value={editForm.mode}
@@ -762,19 +1010,100 @@ export function InterviewsPage() {
             />
             <TextareaField
               label="Interviewer feedback"
-              rows={4}
-              placeholder="Summarize technical strengths, communication, and hiring recommendation..."
+              rows={3}
+              placeholder="Summarize overall written evaluation..."
               value={editForm.feedback}
               disabled={!isStaff}
               onChange={(e) =>
                 setEditForm({ ...editForm, feedback: e.target.value })
               }
             />
+
+            {isStaff && (
+              <div className="space-y-3 rounded-control border border-line bg-canvas/50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-navy">
+                  Structured Evaluation Scorecard (Confidential)
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {[
+                    ["technicalKnowledge", "Technical Knowledge"],
+                    ["communication", "Communication"],
+                    ["problemSolving", "Problem-Solving"],
+                    ["roleSuitability", "Role Suitability"],
+                    ["relevantExperience", "Relevant Experience"],
+                  ].map(([key, label]) => (
+                    <SelectField
+                      key={key}
+                      label={label}
+                      value={editForm.evaluation?.[key] || 4}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          evaluation: {
+                            ...editForm.evaluation,
+                            [key]: Number(e.target.value),
+                          },
+                        })
+                      }
+                    >
+                      {[5, 4, 3, 2, 1].map((score) => (
+                        <option key={score} value={score}>
+                          {score} / 5
+                        </option>
+                      ))}
+                    </SelectField>
+                  ))}
+                  <SelectField
+                    label="Overall Recommendation"
+                    value={editForm.evaluation?.recommendation || "Hire"}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        evaluation: {
+                          ...editForm.evaluation,
+                          recommendation: e.target.value,
+                        },
+                      })
+                    }
+                  >
+                    <option value="Strong Hire">Strong Hire</option>
+                    <option value="Hire">Hire</option>
+                    <option value="Hold">Hold</option>
+                    <option value="No Hire">No Hire</option>
+                  </SelectField>
+                </div>
+                <InputField
+                  label="Key strengths"
+                  value={editForm.evaluation?.strengths || ""}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      evaluation: {
+                        ...editForm.evaluation,
+                        strengths: e.target.value,
+                      },
+                    })
+                  }
+                />
+                <InputField
+                  label="Areas for improvement"
+                  value={editForm.evaluation?.improvements || ""}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      evaluation: {
+                        ...editForm.evaluation,
+                        improvements: e.target.value,
+                      },
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
         )}
       </Modal>
 
-      {/* Cancel Confirm */}
       <ConfirmDialog
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}

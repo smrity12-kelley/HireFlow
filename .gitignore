@@ -1,4 +1,13 @@
+# Dependencies & build output
 node_modules/
-.env
-uploads/
 dist/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Uploaded files & runtime logs
+uploads/
+private_uploads/
+*.log

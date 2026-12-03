@@ -3,6 +3,16 @@ import { api } from "../lib/api";
 
 const AuthContext = createContext(null);
 
+export const STAFF_ROLES = [
+  "super_admin",
+  "company_admin",
+  "admin",
+  "hr_manager",
+  "hr",
+  "recruiter",
+  "interviewer",
+];
+
 function readStoredUser() {
   try {
     return JSON.parse(localStorage.getItem("user") || "null");
@@ -42,13 +52,14 @@ export function AuthProvider({ children }) {
         name: nextUser.name ?? prev?.name,
         email: nextUser.email ?? prev?.email,
         role: nextUser.role ?? prev?.role,
+        company: nextUser.company ?? prev?.company,
       };
       localStorage.setItem("user", JSON.stringify(merged));
       return merged;
     });
   }, []);
 
-  const isStaff = user ? ["hr", "admin"].includes(user.role) : false;
+  const isStaff = user ? STAFF_ROLES.includes(user.role) : false;
 
   return (
     <AuthContext.Provider

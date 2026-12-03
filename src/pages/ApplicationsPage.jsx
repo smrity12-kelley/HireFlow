@@ -6,9 +6,13 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  GripVertical,
+  History,
   Kanban,
   List,
   Mail,
+  MessageSquarePlus,
+  Send,
   UserCheck,
   Users,
   XCircle,
@@ -32,12 +36,15 @@ import {
   api,
   APPLICATION_STATUSES,
   formatDate,
-  getAssetUrl,
+  formatRelativeTime,
   getErrorMessage,
   getInitials,
+  openProtectedFile,
+  PIPELINE_STAGES,
 } from "../lib/api";
 
 const PAGE_SIZE = 10;
+const CONFIRM_STAGES = ["Selected", "Rejected", "Hired"];
 
 export function ApplicationsPage() {
   const { user, isStaff } = useAuth();
@@ -50,17 +57,24 @@ export function ApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [viewMode, setViewMode] = useState("table");
+  const [viewMode, setViewMode] = useState(isStaff ? "pipeline" : "table");
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [statusFilter, setStatusFilter] = useState(
     searchParams.get("status") || ""
   );
   const [jobFilter, setJobFilter] = useState(searchParams.get("jobId") || "");
+  const [skillFilter, setSkillFilter] = useState("");
   const [page, setPage] = useState(1);
+
+  const [draggedId, setDraggedId] = useState(null);
+  const [dragOverStage, setDragOverStage] = useState("");
 
   const [detailApp, setDetailApp] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [rejectTarget, setRejectTarget] = useState(null);
+  const [noteText, setNoteText] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+
+  const [confirmTransition, setConfirmTransition] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
 
   useEffect(() => {
@@ -99,9 +113,14 @@ export function ApplicationsPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const sk = skillFilter.trim().toLowerCase();
     return items.filter((a) => {
       if (statusFilter && a.status !== statusFilter) return false;
       if (jobFilter && String(a.job?._id) !== String(jobFilter)) return false;
+      if (sk) {
+        const skills = (a.candidate?.skills || []).join(" ").toLowerCase();
+        if (!skills.includes(sk)) return false;
+      }
       if (q) {
         const hay = [
           a.candidate?.name,
@@ -109,6 +128,7 @@ export function ApplicationsPage() {
           a.job?.title,
           a.job?.location,
           a.status,
+          ...(a.candidate?.skills || []),
         ]
           .filter(Boolean)
           .join(" ")
@@ -117,11 +137,11 @@ export function ApplicationsPage() {
       }
       return true;
     });
-  }, [items, search, statusFilter, jobFilter]);
+  }, [items, search, statusFilter, jobFilter, skillFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, jobFilter]);
+  }, [search, statusFilter, jobFilter, skillFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = useMemo(
@@ -131,29 +151,35 @@ export function ApplicationsPage() {
 
   const openDetail = async (app) => {
     setDetailApp(app);
+    setNoteText("");
     setDetailLoading(true);
     try {
       const { data } = await api.get(`/applications/${app._id}`);
       setDetailApp(data);
     } catch {
-      // Fallback to list row data if detail endpoint isn't available
+      // Fallback to row item
     } finally {
       setDetailLoading(false);
     }
   };
 
-  const updateStatus = async (appId, status) => {
+  const commitStatusUpdate = async (appId, status) => {
     setUpdatingId(appId);
     try {
-      await api.put(`/applications/${appId}/status`, { status });
-      toast.success("Status updated", `Application moved to ${status}.`);
+      const { data } = await api.put(`/applications/${appId}/status`, {
+        status,
+      });
+      toast.success("Pipeline updated", `Moved candidate to ${status}.`);
       setItems((prev) =>
-        prev.map((a) => (a._id === appId ? { ...a, status } : a))
+        prev.map((a) =>
+          a._id === appId ? { ...a, ...data, status: data.status || status } : a
+        )
       );
       if (detailApp?._id === appId) {
-        setDetailApp((prev) => (prev ? { ...prev, status } : prev));
+        const detailRes = await api.get(`/applications/${appId}`);
+        setDetailApp(detailRes.data);
       }
-      setRejectTarget(null);
+      setConfirmTransition(null);
     } catch (err) {
       toast.error("Status update failed", getErrorMessage(err));
     } finally {
@@ -161,7 +187,45 @@ export function ApplicationsPage() {
     }
   };
 
-  const hasFilters = Boolean(search || statusFilter || jobFilter);
+  const requestStatusChange = (app, nextStatus) => {
+    if (!app || app.status === nextStatus) return;
+    if (CONFIRM_STAGES.includes(nextStatus)) {
+      setConfirmTransition({ app, nextStatus });
+    } else {
+      commitStatusUpdate(app._id, nextStatus);
+    }
+  };
+
+  const handleAddNote = async (e) => {
+    e.preventDefault();
+    if (!detailApp || !noteText.trim()) return;
+    setSavingNote(true);
+    try {
+      const { data } = await api.post(`/applications/${detailApp._id}/notes`, {
+        text: noteText.trim(),
+      });
+      setDetailApp(data);
+      setItems((prev) =>
+        prev.map((a) =>
+          a._id === detailApp._id ? { ...a, notes: data.notes } : a
+        )
+      );
+      setNoteText("");
+      toast.success("Note saved", "Internal recruiter note recorded.");
+    } catch (err) {
+      toast.error("Unable to save note", getErrorMessage(err));
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const getStageForCard = (status) => {
+    if (status === "Under Review") return "Screening";
+    if (status === "Hired") return "Selected";
+    return status;
+  };
+
+  const hasFilters = Boolean(search || statusFilter || jobFilter || skillFilter);
 
   const columns = [
     ...(isStaff
@@ -232,7 +296,7 @@ export function ApplicationsPage() {
                 aria-label="Update stage"
                 value={a.status}
                 disabled={updatingId === a._id}
-                onChange={(e) => updateStatus(a._id, e.target.value)}
+                onChange={(e) => requestStatusChange(a, e.target.value)}
                 className="h-8 rounded-lg border border-line bg-white px-2 text-xs font-medium text-ink focus:border-brand focus:outline-none"
               >
                 {APPLICATION_STATUSES.map((st) => (
@@ -246,7 +310,7 @@ export function ApplicationsPage() {
                   variant="success"
                   size="sm"
                   disabled={updatingId === a._id}
-                  onClick={() => updateStatus(a._id, "Shortlisted")}
+                  onClick={() => requestStatusChange(a, "Shortlisted")}
                   title="Shortlist candidate"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -257,7 +321,7 @@ export function ApplicationsPage() {
                   variant="danger"
                   size="sm"
                   disabled={updatingId === a._id}
-                  onClick={() => setRejectTarget(a)}
+                  onClick={() => requestStatusChange(a, "Rejected")}
                   title="Reject application"
                 >
                   <XCircle className="h-3.5 w-3.5" />
@@ -273,16 +337,28 @@ export function ApplicationsPage() {
   return (
     <AppShell>
       <PageHeader
-        kicker="Hiring Pipeline"
-        title={isStaff ? "Candidate Applications" : "My Applications"}
+        kicker="Recruitment Pipeline"
+        title={isStaff ? "Kanban Pipeline & Applications" : "My Applications"}
         description={
           isStaff
-            ? "Review submissions, shortlist talent, and advance candidates through hiring stages."
+            ? "Drag and drop candidates across hiring stages, log internal notes, and review stage history."
             : "Track every application from initial submission through interview and offer."
         }
         action={
           isStaff && (
             <div className="inline-flex rounded-control border border-line bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("pipeline")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === "pipeline"
+                    ? "bg-navy text-white"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <Kanban className="h-3.5 w-3.5" />
+                Kanban Board
+              </button>
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
@@ -295,18 +371,6 @@ export function ApplicationsPage() {
                 <List className="h-3.5 w-3.5" />
                 Table
               </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("pipeline")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  viewMode === "pipeline"
-                    ? "bg-navy text-white"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <Kanban className="h-3.5 w-3.5" />
-                Pipeline
-              </button>
             </div>
           )
         }
@@ -318,7 +382,7 @@ export function ApplicationsPage() {
           onSearchChange={setSearch}
           searchPlaceholder={
             isStaff
-              ? "Search by candidate name, email, or job title..."
+              ? "Search by candidate name, email, skill, or job title..."
               : "Search your applications by role or location..."
           }
           hasActiveFilters={hasFilters}
@@ -326,8 +390,18 @@ export function ApplicationsPage() {
             setSearch("");
             setStatusFilter("");
             setJobFilter("");
+            setSkillFilter("");
           }}
         >
+          {isStaff && (
+            <input
+              type="text"
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value)}
+              placeholder="Filter skill..."
+              className="h-10 w-full rounded-control border border-line bg-white px-3 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15 sm:w-36"
+            />
+          )}
           <FilterSelect value={statusFilter} onChange={setStatusFilter}>
             <option value="">All stages</option>
             {APPLICATION_STATUSES.map((st) => (
@@ -348,13 +422,16 @@ export function ApplicationsPage() {
           )}
         </FilterBar>
 
-        <div className="flex items-center justify-between text-xs text-ink-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
           <span>
             <strong className="font-semibold text-ink tabular-nums">
               {filtered.length}
             </strong>{" "}
             {filtered.length === 1 ? "application" : "applications"}
           </span>
+          {isStaff && viewMode === "pipeline" && (
+            <span>Tip: Drag a candidate card to another column to move its stage.</span>
+          )}
         </div>
 
         {error ? (
@@ -381,14 +458,39 @@ export function ApplicationsPage() {
             }
           />
         ) : viewMode === "pipeline" && isStaff ? (
-          /* Kanban Pipeline Board */
+          /* Visual Drag-and-Drop Kanban Board */
           <div className="flex gap-4 overflow-x-auto pb-4">
-            {APPLICATION_STATUSES.map((stage) => {
-              const stageApps = filtered.filter((a) => a.status === stage);
+            {PIPELINE_STAGES.map((stage) => {
+              const stageApps = filtered.filter(
+                (a) => getStageForCard(a.status) === stage
+              );
+              const isDropTarget = dragOverStage === stage;
               return (
                 <div
                   key={stage}
-                  className="flex w-72 shrink-0 flex-col rounded-card border border-line bg-surface shadow-card"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverStage !== stage) setDragOverStage(stage);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverStage === stage) setDragOverStage("");
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverStage("");
+                    const appId =
+                      e.dataTransfer.getData("text/plain") || draggedId;
+                    setDraggedId(null);
+                    const targetApp = items.find((x) => x._id === appId);
+                    if (targetApp) {
+                      requestStatusChange(targetApp, stage);
+                    }
+                  }}
+                  className={`flex w-72 shrink-0 flex-col rounded-card border bg-surface shadow-card transition-colors ${
+                    isDropTarget
+                      ? "border-brand ring-2 ring-brand/25"
+                      : "border-line"
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-line px-3.5 py-3">
                     <StatusBadge status={stage} />
@@ -396,31 +498,61 @@ export function ApplicationsPage() {
                       {stageApps.length}
                     </span>
                   </div>
-                  <div className="flex-1 space-y-2.5 p-3">
+                  <div className="flex-1 space-y-2.5 p-3 min-h-[180px]">
                     {stageApps.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-ink-subtle">
-                        No candidates
-                      </p>
+                      <div className="flex h-28 items-center justify-center rounded-control border border-dashed border-line text-xs text-ink-subtle">
+                        Drop candidate here
+                      </div>
                     ) : (
                       stageApps.map((app) => (
                         <div
                           key={app._id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDraggedId(app._id);
+                            e.dataTransfer.setData("text/plain", app._id);
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragEnd={() => {
+                            setDraggedId(null);
+                            setDragOverStage("");
+                          }}
                           onClick={() => openDetail(app)}
-                          className="cursor-pointer rounded-control border border-line bg-canvas/50 p-3 transition-all hover:border-brand/40 hover:bg-white hover:shadow-sm"
+                          className={`cursor-grab active:cursor-grabbing rounded-control border border-line bg-canvas/50 p-3 transition-all hover:border-brand/40 hover:bg-white hover:shadow-sm ${
+                            draggedId === app._id ? "opacity-50" : ""
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-[11px] font-bold text-brand">
-                              {getInitials(app.candidate?.name)}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-[11px] font-bold text-brand">
+                                {getInitials(app.candidate?.name)}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-navy">
+                                  {app.candidate?.name || "Candidate"}
+                                </p>
+                                <p className="truncate text-xs text-ink-muted">
+                                  {app.job?.title || "Position"}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-navy">
-                                {app.candidate?.name || "Candidate"}
-                              </p>
-                              <p className="truncate text-xs text-ink-muted">
-                                {app.job?.title || "Position"}
-                              </p>
-                            </div>
+                            <GripVertical className="h-4 w-4 shrink-0 text-ink-subtle" />
                           </div>
+
+                          {Array.isArray(app.candidate?.skills) &&
+                            app.candidate.skills.length > 0 && (
+                              <div className="mt-2.5 flex flex-wrap gap-1">
+                                {app.candidate.skills.slice(0, 2).map((sk) => (
+                                  <span
+                                    key={sk}
+                                    className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-ink-muted border border-line-subtle"
+                                  >
+                                    {sk}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
                           <div
                             className="mt-3 flex items-center justify-between gap-2 border-t border-line-subtle pt-2.5"
                             onClick={(e) => e.stopPropagation()}
@@ -431,8 +563,9 @@ export function ApplicationsPage() {
                             <select
                               aria-label="Move stage"
                               value={app.status}
+                              disabled={updatingId === app._id}
                               onChange={(e) =>
-                                updateStatus(app._id, e.target.value)
+                                requestStatusChange(app, e.target.value)
                               }
                               className="h-7 rounded border border-line bg-white px-1.5 text-[11px] font-medium text-ink"
                             >
@@ -469,7 +602,7 @@ export function ApplicationsPage() {
         )}
       </div>
 
-      {/* Application Detail Modal */}
+      {/* Application Detail Modal with Recruiter Notes & Stage History */}
       <Modal
         open={Boolean(detailApp)}
         onClose={() => setDetailApp(null)}
@@ -545,7 +678,10 @@ export function ApplicationsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={detailApp.status}
-                    onChange={(e) => updateStatus(detailApp._id, e.target.value)}
+                    disabled={updatingId === detailApp._id}
+                    onChange={(e) =>
+                      requestStatusChange(detailApp, e.target.value)
+                    }
                     className="h-9 rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink"
                   >
                     {APPLICATION_STATUSES.map((st) => (
@@ -557,14 +693,18 @@ export function ApplicationsPage() {
                   <Button
                     variant="success"
                     size="sm"
-                    onClick={() => updateStatus(detailApp._id, "Shortlisted")}
+                    disabled={updatingId === detailApp._id}
+                    onClick={() =>
+                      requestStatusChange(detailApp, "Shortlisted")
+                    }
                   >
                     Shortlist
                   </Button>
                   <Button
                     variant="danger"
                     size="sm"
-                    onClick={() => setRejectTarget(detailApp)}
+                    disabled={updatingId === detailApp._id}
+                    onClick={() => requestStatusChange(detailApp, "Rejected")}
                   >
                     Reject
                   </Button>
@@ -572,7 +712,6 @@ export function ApplicationsPage() {
               </div>
             )}
 
-            {/* Skills & Resume */}
             {(detailApp.candidate?.skills?.length > 0 ||
               detailApp.candidate?.resume) && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -593,16 +732,19 @@ export function ApplicationsPage() {
                     <p className="mb-2 text-xs font-semibold text-ink-muted">
                       Attached Resume
                     </p>
-                    <a
-                      href={getAssetUrl(detailApp.candidate.resume)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openProtectedFile(detailApp.candidate.resume).catch(
+                          () => toast.error("Unable to open resume")
+                        )
+                      }
                       className="inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline"
                     >
                       <FileText className="h-4 w-4" />
                       Open Resume
                       <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
@@ -623,6 +765,88 @@ export function ApplicationsPage() {
               </div>
             </div>
 
+            {/* Stage Transition History */}
+            {!detailLoading &&
+              Array.isArray(detailApp.stageHistory) &&
+              detailApp.stageHistory.length > 0 && (
+                <div>
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    <History className="h-3.5 w-3.5" />
+                    Stage Transition History
+                  </h4>
+                  <div className="mt-2 space-y-2 rounded-control border border-line bg-canvas/40 p-3.5">
+                    {[...detailApp.stageHistory].reverse().map((h, i) => (
+                      <div
+                        key={h._id || i}
+                        className="flex items-start justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-ink">
+                            {h.from ? `${h.from} → ${h.to}` : `Started at ${h.to}`}
+                          </p>
+                          <p className="text-[11px] text-ink-muted">
+                            {h.changedByName || "System"}
+                            {h.note ? ` · ${h.note}` : ""}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[11px] text-ink-subtle">
+                          {formatRelativeTime(h.changedAt)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {/* Internal Recruiter Notes */}
+            {isStaff && (
+              <div>
+                <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-muted">
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  Internal Recruiter Notes
+                </h4>
+                <form onSubmit={handleAddNote} className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    placeholder="Add confidential hiring team note..."
+                    className="h-9 flex-1 rounded-control border border-line bg-white px-3 text-xs text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={savingNote}
+                    disabled={!noteText.trim()}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Add Note
+                  </Button>
+                </form>
+
+                {Array.isArray(detailApp.notes) && detailApp.notes.length > 0 && (
+                  <div className="mt-2.5 space-y-2">
+                    {[...detailApp.notes].reverse().map((n, idx) => (
+                      <div
+                        key={n._id || idx}
+                        className="rounded-control border border-line bg-canvas/50 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-navy">
+                            {n.authorName || "Recruiter"}
+                          </span>
+                          <span className="text-[11px] text-ink-subtle">
+                            {formatRelativeTime(n.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-ink">{n.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {!detailLoading &&
               Array.isArray(detailApp.interviews) &&
               detailApp.interviews.length > 0 && (
@@ -640,6 +864,11 @@ export function ApplicationsPage() {
                           <p className="font-semibold text-ink tabular-nums">
                             {iv.date} at {iv.time} ({iv.mode})
                           </p>
+                          {iv.interviewerName && (
+                            <p className="text-ink-muted">
+                              Interviewer: {iv.interviewerName}
+                            </p>
+                          )}
                           {iv.feedback && (
                             <p className="mt-0.5 text-ink-muted">
                               Feedback: {iv.feedback}
@@ -667,19 +896,29 @@ export function ApplicationsPage() {
         )}
       </Modal>
 
-      {/* Confirm Reject */}
+      {/* Confirm Important Stage Transition (Selected / Rejected / Hired) */}
       <ConfirmDialog
-        open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
-        onConfirm={() => updateStatus(rejectTarget._id, "Rejected")}
-        loading={updatingId === rejectTarget?._id}
-        title="Reject this application?"
-        description={`This will move ${
-          rejectTarget?.candidate?.name || "this candidate"
+        open={Boolean(confirmTransition)}
+        onClose={() => setConfirmTransition(null)}
+        onConfirm={() =>
+          commitStatusUpdate(
+            confirmTransition.app._id,
+            confirmTransition.nextStatus
+          )
+        }
+        loading={updatingId === confirmTransition?.app?._id}
+        variant={
+          confirmTransition?.nextStatus === "Rejected" ? "danger" : "primary"
+        }
+        title={`Move candidate to ${confirmTransition?.nextStatus}?`}
+        description={`Confirm moving ${
+          confirmTransition?.app?.candidate?.name || "this candidate"
         }'s application for ${
-          rejectTarget?.job?.title || "the role"
-        } to Rejected.`}
-        confirmLabel="Reject application"
+          confirmTransition?.app?.job?.title || "this role"
+        } from "${confirmTransition?.app?.status}" to "${
+          confirmTransition?.nextStatus
+        }".`}
+        confirmLabel={`Confirm ${confirmTransition?.nextStatus}`}
       />
     </AppShell>
   );

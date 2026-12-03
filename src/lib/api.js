@@ -41,6 +41,23 @@ export function getAssetUrl(path) {
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+export async function fetchProtectedBlobUrl(path, inline = true) {
+  if (!path) return "";
+  const relative = path.startsWith("/api/") ? path.slice(4) : path;
+  const res = await api.get(relative, {
+    params: inline ? { inline: "true" } : {},
+    responseType: "blob",
+  });
+  return window.URL.createObjectURL(res.data);
+}
+
+export async function openProtectedFile(path, inline = true) {
+  const url = await fetchProtectedBlobUrl(path, inline);
+  if (url) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 export function getInitials(name) {
   if (!name) return "U";
   return name
@@ -82,8 +99,18 @@ export function getErrorMessage(err, fallback = "Something went wrong") {
   return err?.response?.data?.message || err?.message || fallback;
 }
 
+export const PIPELINE_STAGES = [
+  "Applied",
+  "Screening",
+  "Shortlisted",
+  "Interview",
+  "Selected",
+  "Rejected",
+];
+
 export const APPLICATION_STATUSES = [
   "Applied",
+  "Screening",
   "Under Review",
   "Shortlisted",
   "Interview",
@@ -92,5 +119,5 @@ export const APPLICATION_STATUSES = [
   "Hired",
 ];
 
-export const JOB_STATUSES = ["open", "paused", "closed"];
+export const JOB_STATUSES = ["open", "draft", "paused", "closed"];
 export const JOB_TYPES = ["Full-time", "Part-time", "Internship", "Contract"];

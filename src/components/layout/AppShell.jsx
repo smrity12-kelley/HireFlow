@@ -1,19 +1,33 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  Award,
+  BarChart3,
   Bell,
+  Bot,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
+  CheckCheck,
+  CheckSquare,
   ChevronDown,
+  FileSearch,
   FileText,
+  FolderLock,
+  Globe,
+  HelpCircle,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
+  Moon,
   Plus,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
+  Sparkles,
+  Sun,
   UserCheck,
   UserRound,
   Users,
@@ -21,6 +35,7 @@ import {
 } from "lucide-react";
 import { api, formatRelativeTime, getInitials } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
 import { RoleBadge } from "../ui/Badge";
 
 export function PageHeader({ kicker, title, description, action }) {
@@ -39,13 +54,16 @@ export function PageHeader({ kicker, title, description, action }) {
           <p className="mt-1 text-sm text-ink-muted">{description}</p>
         )}
       </div>
-      {action && <div className="flex flex-wrap items-center gap-2.5">{action}</div>}
+      {action && (
+        <div className="flex flex-wrap items-center gap-2.5">{action}</div>
+      )}
     </div>
   );
 }
 
 export function AppShell({ children }) {
   const { user, isStaff, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -66,8 +84,15 @@ export function AppShell({ children }) {
         { to: "/dashboard", label: "Overview", icon: LayoutDashboard },
         { to: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
         { to: "/candidates", label: "Candidates", icon: UserCheck },
-        { to: "/applications", label: "Applications", icon: Users },
+        { to: "/applications", label: "Pipeline", icon: Users },
         { to: "/interviews", label: "Interviews", icon: CalendarDays },
+        { to: "/collaboration", label: "Team & Tasks", icon: CheckSquare },
+        { to: "/offers", label: "Offers", icon: Award },
+        { to: "/documents", label: "Documents", icon: FolderLock },
+        { to: "/analytics", label: "Analytics", icon: BarChart3 },
+        { to: "/communications", label: "Communications", icon: Mail },
+        { to: "/enterprise", label: "Enterprise & RBAC", icon: Shield },
+        { to: "/careers", label: "Career Portal", icon: Globe },
         { to: "/settings", label: "Profile & Settings", icon: Settings },
       ]
     : [
@@ -75,6 +100,9 @@ export function AppShell({ children }) {
         { to: "/jobs", label: "Find Jobs", icon: BriefcaseBusiness },
         { to: "/applications", label: "My Applications", icon: FileText },
         { to: "/interviews", label: "Interviews", icon: CalendarDays },
+        { to: "/offers", label: "My Offers", icon: Award },
+        { to: "/documents", label: "Documents", icon: FolderLock },
+        { to: "/careers", label: "Career Portal", icon: Globe },
         { to: "/profile", label: "Profile & Settings", icon: UserRound },
       ];
 
@@ -117,6 +145,34 @@ export function AppShell({ children }) {
     loadNotifications();
   }, [location.pathname]);
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const markRead = async (n) => {
+    if (!n.read && n._id) {
+      try {
+        await api.put(`/notifications/${n._id}/read`);
+        setNotifications((prev) =>
+          prev.map((item) =>
+            item.id === n.id ? { ...item, read: true } : item
+          )
+        );
+      } catch {
+        // Ignore non-fatal
+      }
+    }
+    setNotifOpen(false);
+    navigate(n.link || "/dashboard");
+  };
+
+  const markAllRead = async () => {
+    try {
+      await api.put("/notifications/read-all");
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch {
+      // Ignore non-fatal
+    }
+  };
+
   const handleGlobalSearch = (targetPath) => {
     const q = searchQuery.trim();
     const url = q ? `${targetPath}?search=${encodeURIComponent(q)}` : targetPath;
@@ -130,7 +186,11 @@ export function AppShell({ children }) {
   };
 
   const isNavActive = (to) => {
-    if (to === "/jobs" && (location.pathname.startsWith("/jobs") || location.pathname.startsWith("/job/"))) {
+    if (
+      to === "/jobs" &&
+      (location.pathname.startsWith("/jobs") ||
+        location.pathname.startsWith("/job/"))
+    ) {
       return true;
     }
     if (to === "/candidates" && location.pathname.startsWith("/candidates")) {
@@ -147,7 +207,6 @@ export function AppShell({ children }) {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-30 bg-navy/40 backdrop-blur-[1px] lg:hidden"
@@ -161,7 +220,6 @@ export function AppShell({ children }) {
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Brand */}
         <div className="flex h-16 items-center justify-between border-b border-line px-5">
           <Link to="/dashboard" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-control bg-navy font-heading text-base font-extrabold text-white shadow-sm">
@@ -181,7 +239,6 @@ export function AppShell({ children }) {
           </button>
         </div>
 
-        {/* Workspace Card */}
         <div className="px-4 pt-4">
           <div className="flex items-center gap-3 rounded-card border border-line bg-canvas/70 p-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
@@ -202,7 +259,6 @@ export function AppShell({ children }) {
           </div>
         </div>
 
-        {/* Navigation */}
         <div className="flex-1 overflow-y-auto px-3 py-5">
           <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-widest text-ink-subtle">
             Workspace
@@ -232,6 +288,58 @@ export function AppShell({ children }) {
           </nav>
 
           {isStaff && (
+            <div className="mt-6">
+              <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-widest text-ink-subtle">
+                AI Intelligence
+              </p>
+              <nav className="space-y-1">
+                {[
+                  {
+                    to: "/resume-parser",
+                    label: "Resume Parser",
+                    icon: FileSearch,
+                  },
+                  {
+                    to: "/matching",
+                    label: "Talent Matching",
+                    icon: Sparkles,
+                  },
+                  {
+                    to: "/question-generator",
+                    label: "Question Bank",
+                    icon: HelpCircle,
+                  },
+                  {
+                    to: "/assistant",
+                    label: "AI Assistant",
+                    icon: Bot,
+                  },
+                ].map(({ to, label, icon: Icon }) => {
+                  const active = isNavActive(to);
+                  return (
+                    <Link
+                      key={to}
+                      to={to}
+                      className={`flex items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors ${
+                        active
+                          ? "bg-brand-soft text-brand font-semibold"
+                          : "text-ink-muted hover:bg-canvas hover:text-ink"
+                      }`}
+                    >
+                      <Icon
+                        className={`h-[18px] w-[18px] shrink-0 ${
+                          active ? "text-brand" : "text-ink-muted"
+                        }`}
+                      />
+                      <span>{label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+          )}
+
+          {isStaff && (
             <div className="mt-6 px-1">
               <Link
                 to="/job/new"
@@ -244,7 +352,6 @@ export function AppShell({ children }) {
           )}
         </div>
 
-        {/* Bottom Workspace Footer */}
         <div className="border-t border-line p-4">
           <div className="flex items-center gap-2.5 rounded-control border border-line bg-canvas px-3 py-2.5">
             <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
@@ -266,9 +373,8 @@ export function AppShell({ children }) {
 
       {/* Main Content Area */}
       <div className="lg:pl-64">
-        {/* Topbar */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 flex-1">
+          <div className="flex flex-1 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -278,8 +384,10 @@ export function AppShell({ children }) {
               <Menu className="h-5 w-5" />
             </button>
 
-            {/* Global Search */}
-            <div ref={searchRef} className="relative hidden w-full max-w-md sm:block">
+            <div
+              ref={searchRef}
+              className="relative hidden w-full max-w-md sm:block"
+            >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -297,7 +405,7 @@ export function AppShell({ children }) {
                   }}
                   placeholder={
                     isStaff
-                      ? "Search jobs, candidates, applications..."
+                      ? "Search jobs, candidates, pipeline..."
                       : "Search open jobs by title or skill..."
                   }
                   className="h-10 w-full rounded-control border border-line bg-canvas/70 pl-9 pr-4 text-sm text-ink placeholder:text-ink-subtle transition-colors focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/15"
@@ -328,7 +436,9 @@ export function AppShell({ children }) {
                           <UserCheck className="h-4 w-4 text-brand" />
                           Search candidates for “{searchQuery.trim()}”
                         </span>
-                        <span className="text-xs text-ink-subtle">Directory</span>
+                        <span className="text-xs text-ink-subtle">
+                          Directory
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -337,9 +447,11 @@ export function AppShell({ children }) {
                       >
                         <span className="flex items-center gap-2">
                           <Users className="h-4 w-4 text-brand" />
-                          Search applications for “{searchQuery.trim()}”
+                          Search pipeline for “{searchQuery.trim()}”
                         </span>
-                        <span className="text-xs text-ink-subtle">Pipeline</span>
+                        <span className="text-xs text-ink-subtle">
+                          Pipeline
+                        </span>
                       </button>
                     </>
                   )}
@@ -348,7 +460,22 @@ export function AppShell({ children }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex h-10 w-10 items-center justify-center rounded-control border border-line bg-white text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            >
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
             {/* Notification Dropdown */}
             <div ref={notifRef} className="relative">
               <button
@@ -362,7 +489,7 @@ export function AppShell({ children }) {
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
-                {notifications.length > 0 && (
+                {unreadCount > 0 && (
                   <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-brand ring-2 ring-white" />
                 )}
               </button>
@@ -375,12 +502,19 @@ export function AppShell({ children }) {
                         Notifications
                       </h3>
                       <p className="text-[11px] text-ink-muted">
-                        Live activity from your workspace
+                        {unreadCount} unread · Live workspace alerts
                       </p>
                     </div>
-                    <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand tabular-nums">
-                      {notifications.length}
-                    </span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand-soft"
+                      >
+                        <CheckCheck className="h-3.5 w-3.5" />
+                        Mark all read
+                      </button>
+                    )}
                   </div>
                   <div className="max-h-80 overflow-y-auto divide-y divide-line-subtle">
                     {notifLoading ? (
@@ -396,11 +530,10 @@ export function AppShell({ children }) {
                         <button
                           key={n.id}
                           type="button"
-                          onClick={() => {
-                            setNotifOpen(false);
-                            navigate(n.link || "/dashboard");
-                          }}
-                          className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-canvas"
+                          onClick={() => markRead(n)}
+                          className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-canvas ${
+                            !n.read ? "bg-brand-soft/30" : ""
+                          }`}
                         >
                           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
                             {n.category === "interview" ? (
@@ -410,9 +543,14 @@ export function AppShell({ children }) {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-semibold text-ink">
-                              {n.title}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              {!n.read && (
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                              )}
+                              <p className="truncate text-xs font-semibold text-ink">
+                                {n.title}
+                              </p>
+                            </div>
                             <p className="mt-0.5 truncate text-[11px] text-ink-muted">
                               {n.description}
                             </p>
@@ -485,7 +623,6 @@ export function AppShell({ children }) {
           </div>
         </header>
 
-        {/* Page Container */}
         <main className="mx-auto max-w-[1380px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>

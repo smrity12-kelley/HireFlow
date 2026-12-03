@@ -9,6 +9,7 @@ import {
 import "./styles.css";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { AuthPage } from "./pages/AuthPages";
 import { DashboardPage } from "./pages/DashboardPage";
 import { JobsPage } from "./pages/JobsPage";
@@ -19,11 +20,26 @@ import { CandidateDetailPage } from "./pages/CandidateDetailPage";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { InterviewsPage } from "./pages/InterviewsPage";
 import { ProfileSettingsPage } from "./pages/ProfileSettingsPage";
+import { ResumeParserPage } from "./pages/ResumeParserPage";
+import { MatchingPage } from "./pages/MatchingPage";
+import { QuestionGeneratorPage } from "./pages/QuestionGeneratorPage";
+import { AssistantPage } from "./pages/AssistantPage";
+import { CommunicationsPage } from "./pages/CommunicationsPage";
+import { AnalyticsPage } from "./pages/AnalyticsPage";
+import { CareerPortalPage } from "./pages/CareerPortalPage";
+import { TeamCollaborationPage } from "./pages/TeamCollaborationPage";
+import { OffersPage } from "./pages/OffersPage";
+import { DocumentsPage } from "./pages/DocumentsPage";
+import { EnterpriseAdminPage } from "./pages/EnterpriseAdminPage";
 
 function ProtectedRoute({ roles, children }) {
-  const { user } = useAuth();
+  const { user, isStaff } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(user.role)) {
+  if (roles) {
+    const allowsStaff = roles.includes("hr") || roles.includes("admin");
+    if (roles.includes(user.role) || (allowsStaff && isStaff)) {
+      return children;
+    }
     return <Navigate to="/dashboard" replace />;
   }
   return children;
@@ -44,6 +60,8 @@ function AppRoutes() {
         path="/"
         element={<Navigate to={user ? "/dashboard" : "/login"} replace />}
       />
+      <Route path="/careers" element={<CareerPortalPage />} />
+      <Route path="/careers/:id" element={<CareerPortalPage />} />
       <Route
         path="/login"
         element={
@@ -134,6 +152,86 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/resume-parser"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <ResumeParserPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/matching"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <MatchingPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/question-generator"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <QuestionGeneratorPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/assistant"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <AssistantPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/communications"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <CommunicationsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/analytics"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <AnalyticsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/collaboration"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <TeamCollaborationPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/offers"
+        element={
+          <ProtectedRoute>
+            <OffersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/documents"
+        element={
+          <ProtectedRoute>
+            <DocumentsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/enterprise"
+        element={
+          <ProtectedRoute roles={["hr", "admin"]}>
+            <EnterpriseAdminPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/profile"
         element={
           <ProtectedRoute>
@@ -157,11 +255,13 @@ function AppRoutes() {
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
-      <AuthProvider>
-        <ToastProvider>
-          <AppRoutes />
-        </ToastProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   </React.StrictMode>
 );

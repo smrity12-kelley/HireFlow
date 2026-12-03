@@ -2,9 +2,11 @@ import React from "react";
 
 const STATUS_MAP = {
   open: "bg-status-successBg text-status-success border-status-successBorder",
+  draft: "bg-brand-soft text-brand border-indigo-200",
   paused: "bg-status-warningBg text-status-warning border-status-warningBorder",
   closed: "bg-slate-100 text-ink-muted border-line",
   applied: "bg-slate-100 text-slate-700 border-line",
+  screening: "bg-status-warningBg text-status-warning border-status-warningBorder",
   "under review": "bg-status-warningBg text-status-warning border-status-warningBorder",
   shortlisted: "bg-status-successBg text-status-success border-status-successBorder",
   interview: "bg-brand-soft text-brand border-indigo-200",
@@ -24,6 +26,7 @@ const DOT_MAP = {
   interview: "bg-brand",
   selected: "bg-brand",
   rejected: "bg-status-danger",
+  screening: "bg-status-warning",
   "under review": "bg-status-warning",
   pending: "bg-status-warning",
 };
@@ -35,6 +38,8 @@ export function StatusBadge({ status, showDot = true, className = "" }) {
   const label =
     key === "open"
       ? "Open"
+      : key === "draft"
+      ? "Draft"
       : key === "paused"
       ? "Paused"
       : key === "closed"
@@ -53,18 +58,25 @@ export function StatusBadge({ status, showDot = true, className = "" }) {
 
 export function RoleBadge({ role }) {
   const normalized = String(role || "candidate").toLowerCase();
-  const tone =
-    normalized === "admin"
-      ? "bg-navy text-white border-navy"
-      : normalized === "hr"
-      ? "bg-brand-soft text-brand border-indigo-200"
-      : "bg-slate-100 text-ink border-line";
-  const label =
-    normalized === "hr"
-      ? "HR Recruiter"
-      : normalized === "admin"
-      ? "Administrator"
-      : "Candidate";
+  const isAdminTier = ["super_admin", "company_admin", "admin"].includes(
+    normalized
+  );
+  const tone = isAdminTier
+    ? "bg-navy text-white border-navy"
+    : normalized !== "candidate"
+    ? "bg-brand-soft text-brand border-indigo-200"
+    : "bg-slate-100 text-ink border-line";
+  const labelMap = {
+    super_admin: "Super Admin",
+    company_admin: "Company Admin",
+    admin: "Administrator",
+    hr_manager: "HR Manager",
+    hr: "HR Recruiter",
+    recruiter: "Recruiter",
+    interviewer: "Interviewer",
+    candidate: "Candidate",
+  };
+  const label = labelMap[normalized] || normalized;
 
   return (
     <span

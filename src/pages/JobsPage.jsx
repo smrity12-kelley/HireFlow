@@ -313,6 +313,7 @@ export function JobsPage() {
                           className="h-8 rounded-lg border border-line bg-white px-2 text-xs font-medium text-ink focus:border-brand focus:outline-none"
                         >
                           <option value="open">Open</option>
+                          <option value="draft">Draft</option>
                           <option value="paused">Paused</option>
                           <option value="closed">Closed</option>
                         </select>

@@ -21,9 +21,9 @@ import {
   api,
   APPLICATION_STATUSES,
   formatDate,
-  getAssetUrl,
   getErrorMessage,
   getInitials,
+  openProtectedFile,
 } from "../lib/api";
 
 export function CandidateDetailPage() {
@@ -147,23 +147,61 @@ export function CandidateDetailPage() {
                   </div>
                 </div>
 
+                {(candidate.companies?.length > 0 ||
+                  candidate.certifications?.length > 0 ||
+                  candidate.projects?.length > 0) && (
+                  <div className="mt-5 space-y-3 border-t border-line-subtle pt-4 text-xs">
+                    {candidate.companies?.length > 0 && (
+                      <div>
+                        <p className="font-semibold uppercase tracking-wider text-ink-muted">
+                          Previous Companies
+                        </p>
+                        <p className="mt-1 text-ink">
+                          {candidate.companies.join(", ")}
+                        </p>
+                      </div>
+                    )}
+                    {candidate.certifications?.length > 0 && (
+                      <div>
+                        <p className="font-semibold uppercase tracking-wider text-ink-muted">
+                          Certifications
+                        </p>
+                        <p className="mt-1 text-ink">
+                          {candidate.certifications.join(", ")}
+                        </p>
+                      </div>
+                    )}
+                    {candidate.projects?.length > 0 && (
+                      <div>
+                        <p className="font-semibold uppercase tracking-wider text-ink-muted">
+                          Projects
+                        </p>
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-ink">
+                          {candidate.projects.map((p, idx) => (
+                            <li key={idx}>{p}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="mt-5 border-t border-line-subtle pt-4">
                   <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                     Resume
                   </p>
                   {candidate.resume ? (
-                    <a
-                      href={getAssetUrl(candidate.resume)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2.5 flex items-center justify-between rounded-control border border-line bg-canvas px-3.5 py-2.5 text-sm font-semibold text-brand transition-colors hover:border-brand/40 hover:bg-brand-soft/40"
+                    <button
+                      type="button"
+                      onClick={() => openProtectedFile(candidate.resume).catch(() => {})}
+                      className="mt-2.5 flex w-full items-center justify-between rounded-control border border-line bg-canvas px-3.5 py-2.5 text-sm font-semibold text-brand transition-colors hover:border-brand/40 hover:bg-brand-soft/40"
                     >
                       <span className="flex items-center gap-2">
                         <FileText className="h-4 w-4" />
                         Open Resume Document
                       </span>
                       <ExternalLink className="h-4 w-4" />
-                    </a>
+                    </button>
                   ) : (
                     <p className="mt-2 text-xs text-ink-subtle">
                       Candidate has not uploaded a resume yet.

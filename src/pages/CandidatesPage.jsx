@@ -23,9 +23,9 @@ import {
 import {
   api,
   APPLICATION_STATUSES,
-  getAssetUrl,
   getErrorMessage,
   getInitials,
+  openProtectedFile,
 } from "../lib/api";
 
 const PAGE_SIZE = 10;
@@ -164,17 +164,18 @@ export function CandidatesPage() {
       label: "Resume",
       render: (c) =>
         c.resume ? (
-          <a
-            href={getAssetUrl(c.resume)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openProtectedFile(c.resume).catch(() => {});
+            }}
             className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
           >
             <FileText className="h-3.5 w-3.5" />
             Resume
             <ExternalLink className="h-3 w-3" />
-          </a>
+          </button>
         ) : (
           <span className="text-xs text-ink-subtle">None</span>
         ),

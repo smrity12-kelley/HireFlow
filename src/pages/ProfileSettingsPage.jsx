@@ -7,8 +7,10 @@ import {
   KeyRound,
   LogOut,
   Mail,
+  Moon,
   Phone,
   ShieldCheck,
+  Sun,
   Upload,
 } from "lucide-react";
 import { AppShell, PageHeader } from "../components/layout/AppShell";
@@ -18,11 +20,18 @@ import { RoleBadge } from "../components/ui/Badge";
 import { ErrorState, Skeleton } from "../components/ui/DataDisplay";
 import { InputField, PasswordField } from "../components/ui/FormFields";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api, getAssetUrl, getErrorMessage, getInitials } from "../lib/api";
+import {
+  api,
+  getErrorMessage,
+  getInitials,
+  openProtectedFile,
+} from "../lib/api";
 
 export function ProfileSettingsPage() {
   const { isStaff, logout, updateUserState } = useAuth();
+  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -168,7 +177,7 @@ export function ProfileSettingsPage() {
       <PageHeader
         kicker="Account & Security"
         title="Profile & Settings"
-        description="Manage your personal information, resume, and account security."
+        description="Manage your personal information, workspace appearance, resume, and account security."
         action={
           <Button variant="danger" onClick={handleLogout}>
             <LogOut className="h-4 w-4" />
@@ -186,7 +195,6 @@ export function ProfileSettingsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Summary Card */}
           <aside className="space-y-5 lg:col-span-4">
             <Card padding="p-0 overflow-hidden">
               <div className="h-20 bg-navy" />
@@ -220,9 +228,42 @@ export function ProfileSettingsPage() {
                 </div>
               </div>
             </Card>
+
+            {/* Appearance Toggle Card */}
+            <Card padding="p-5">
+              <CardHeader
+                title="Appearance"
+                subtitle="Light theme is default; switch anytime."
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTheme("light")}
+                  className={`flex items-center justify-center gap-2 rounded-control border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                    theme === "light"
+                      ? "border-brand bg-brand-soft text-brand"
+                      : "border-line bg-canvas text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  <Sun className="h-4 w-4" />
+                  Light
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme("dark")}
+                  className={`flex items-center justify-center gap-2 rounded-control border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                    theme === "dark"
+                      ? "border-brand bg-brand-soft text-brand"
+                      : "border-line bg-canvas text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  <Moon className="h-4 w-4" />
+                  Dark
+                </button>
+              </div>
+            </Card>
           </aside>
 
-          {/* Forms Column */}
           <div className="space-y-6 lg:col-span-8">
             <Card padding="p-6">
               <CardHeader
@@ -328,21 +369,23 @@ export function ProfileSettingsPage() {
                   </div>
 
                   {profile.resume && (
-                    <a
-                      href={getAssetUrl(profile.resume)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openProtectedFile(profile.resume).catch(() =>
+                          toast.error("Unable to open resume")
+                        )
+                      }
                       className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:underline"
                     >
                       View current resume
                       <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                    </button>
                   )}
                 </div>
               )}
             </Card>
 
-            {/* Security / Password Change */}
             <Card padding="p-6">
               <CardHeader
                 title="Account Security"

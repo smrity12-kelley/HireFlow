@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, Building2, Clock3, MapPin } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Building2,
+  Clock3,
+  MapPin,
+  RefreshCw,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { AppShell, PageHeader } from "../components/layout/AppShell";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -21,9 +30,13 @@ export function JobFormPage({ edit = false }) {
 
   const [loading, setLoading] = useState(edit);
   const [saving, setSaving] = useState(false);
+  const [generatingJD, setGeneratingJD] = useState(false);
+  const [generatedPreview, setGeneratedPreview] = useState(null);
   const [errors, setErrors] = useState({});
+
   const [form, setForm] = useState({
     title: "",
+    department: "Engineering",
     description: "",
     skills: "",
     experience: "",
@@ -42,6 +55,7 @@ export function JobFormPage({ edit = false }) {
       .then(({ data }) => {
         setForm({
           title: data.title || "",
+          department: data.department || "Engineering",
           description: data.description || "",
           skills: Array.isArray(data.skills) ? data.skills.join(", ") : "",
           experience: data.experience || "",
@@ -68,24 +82,65 @@ export function JobFormPage({ edit = false }) {
     const next = {};
     if (!form.title.trim()) next.title = "Job title is required.";
     if (!form.description.trim() || form.description.trim().length < 20) {
-      next.description = "Please provide a detailed description (at least 20 characters).";
+      next.description =
+        "Please provide a detailed description (at least 20 characters).";
     }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleGenerateJD = async () => {
+    if (!form.title.trim()) {
+      setErrors((prev) => ({
+        ...prev,
+        title: "Enter a job title first to generate a description.",
+      }));
+      return;
+    }
+    setGeneratingJD(true);
+    try {
+      const { data } = await api.post("/ai/generate-jd", {
+        title: form.title.trim(),
+        department: form.department || "Engineering",
+        experienceLevel: form.experience || "Mid-Level (2–5 years)",
+        skills: form.skills,
+        type: form.type,
+        location: form.location || "Remote",
+      });
+      setGeneratedPreview(data);
+      setField("description", data.formattedDescription);
+      toast.success(
+        "Job description generated",
+        "Review and edit the description below before saving or publishing."
+      );
+    } catch (err) {
+      toast.error("JD generation failed", getErrorMessage(err));
+    } finally {
+      setGeneratingJD(false);
+    }
+  };
+
+  const submitWithStatus = async (overrideStatus) => {
     if (!validate()) return;
+
+    const payload = {
+      ...form,
+      status: overrideStatus || form.status,
+    };
 
     setSaving(true);
     try {
       if (edit) {
-        await api.put(`/jobs/${id}`, form);
-        toast.success("Job updated", `"${form.title}" changes saved.`);
+        await api.put(`/jobs/${id}`, payload);
+        toast.success("Job updated", `"${payload.title}" saved.`);
       } else {
-        await api.post("/jobs", form);
-        toast.success("Job published", `"${form.title}" is now live.`);
+        await api.post("/jobs", payload);
+        toast.success(
+          payload.status === "draft" ? "Draft saved" : "Job published",
+          payload.status === "draft"
+            ? `"${payload.title}" saved as draft.`
+            : `"${payload.title}" is now live.`
+        );
       }
       navigate("/jobs");
     } catch (err) {
@@ -93,6 +148,11 @@ export function JobFormPage({ edit = false }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitWithStatus();
   };
 
   const previewSkills = form.skills
@@ -114,12 +174,12 @@ export function JobFormPage({ edit = false }) {
       </div>
 
       <PageHeader
-        kicker="Job Management"
+        kicker="Job Management & AI Writer"
         title={edit ? "Edit Job Position" : "Create New Job"}
         description={
           edit
             ? "Keep role details, compensation, and status up to date."
-            : "Publish a clear, structured job posting to attract qualified candidates."
+            : "Configure role metadata or generate a structured job description with AI, then save as draft or publish."
         }
       />
 
@@ -139,7 +199,7 @@ export function JobFormPage({ edit = false }) {
                       Role Basics
                     </h2>
                     <p className="text-xs text-ink-muted">
-                      Core title, location, employment type and status.
+                      Title, department, location, employment type, and status.
                     </p>
                   </div>
                 </div>
@@ -154,13 +214,19 @@ export function JobFormPage({ edit = false }) {
                     onChange={(e) => setField("title", e.target.value)}
                   />
                   <InputField
+                    label="Department"
+                    placeholder="Engineering, Product, Design..."
+                    value={form.department}
+                    onChange={(e) => setField("department", e.target.value)}
+                  />
+                  <InputField
                     label="Location"
                     placeholder="Bangalore, India · Hybrid"
                     value={form.location}
                     onChange={(e) => setField("location", e.target.value)}
                   />
                   <InputField
-                    label="Experience"
+                    label="Experience level"
                     placeholder="3–5 years"
                     value={form.experience}
                     onChange={(e) => setField("experience", e.target.value)}
@@ -182,41 +248,59 @@ export function JobFormPage({ edit = false }) {
                       </option>
                     ))}
                   </SelectField>
-                  <div className="grid grid-cols-2 gap-3">
-                    <InputField
-                      label="Deadline"
-                      type="date"
-                      value={form.deadline}
-                      onChange={(e) => setField("deadline", e.target.value)}
-                    />
-                    <SelectField
-                      label="Status"
-                      value={form.status}
-                      onChange={(e) => setField("status", e.target.value)}
-                    >
-                      {JOB_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st.charAt(0).toUpperCase() + st.slice(1)}
-                        </option>
-                      ))}
-                    </SelectField>
-                  </div>
+                  <InputField
+                    label="Deadline"
+                    type="date"
+                    value={form.deadline}
+                    onChange={(e) => setField("deadline", e.target.value)}
+                  />
+                  <SelectField
+                    label="Status"
+                    value={form.status}
+                    onChange={(e) => setField("status", e.target.value)}
+                  >
+                    {JOB_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st.charAt(0).toUpperCase() + st.slice(1)}
+                      </option>
+                    ))}
+                  </SelectField>
                 </div>
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand">
-                    02
-                  </span>
-                  <div>
-                    <h2 className="font-heading text-base font-bold text-ink">
-                      Skills & Description
-                    </h2>
-                    <p className="text-xs text-ink-muted">
-                      Specify required competencies and responsibilities.
-                    </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand">
+                      02
+                    </span>
+                    <div>
+                      <h2 className="font-heading text-base font-bold text-ink">
+                        Skills & AI Job Description
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        Generate summary, responsibilities, qualifications, and
+                        benefits.
+                      </p>
+                    </div>
                   </div>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={generatingJD}
+                    onClick={handleGenerateJD}
+                  >
+                    {generatedPreview ? (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-brand" />
+                    )}
+                    {generatedPreview
+                      ? "Regenerate with AI"
+                      : "Generate JD with AI"}
+                  </Button>
                 </div>
 
                 <InputField
@@ -230,15 +314,15 @@ export function JobFormPage({ edit = false }) {
                 <TextareaField
                   label="Job description"
                   required
-                  rows={9}
-                  placeholder="Outline day-to-day responsibilities, required qualifications, team structure, and what success looks like in the first 90 days..."
+                  rows={12}
+                  placeholder="Outline summary, responsibilities, required qualifications, preferred skills, and benefits..."
                   value={form.description}
                   error={errors.description}
                   onChange={(e) => setField("description", e.target.value)}
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-subtle pt-5">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line-subtle pt-5">
                 <Button
                   variant="secondary"
                   onClick={() => navigate("/jobs")}
@@ -246,7 +330,24 @@ export function JobFormPage({ edit = false }) {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" loading={saving}>
+                {!edit && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={saving}
+                    onClick={() => submitWithStatus("draft")}
+                  >
+                    <Save className="h-4 w-4" />
+                    Save Draft
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  loading={saving}
+                  onClick={() =>
+                    submitWithStatus(edit ? form.status : "open")
+                  }
+                >
                   {edit ? "Save changes" : "Publish position"}
                   <ArrowUpRight className="h-4 w-4" />
                 </Button>
@@ -254,7 +355,6 @@ export function JobFormPage({ edit = false }) {
             </form>
           </Card>
 
-          {/* Editorial Live Preview */}
           <aside className="lg:col-span-4">
             <div className="sticky top-24 rounded-panel bg-navy p-6 text-white shadow-elevated">
               <p className="text-[10px] font-bold uppercase tracking-widest text-brand-lavender">
@@ -271,6 +371,9 @@ export function JobFormPage({ edit = false }) {
               <h3 className="mt-4 font-heading text-xl font-bold leading-snug text-white">
                 {form.title || "Position Title"}
               </h3>
+              <p className="mt-0.5 text-xs text-brand-lavender">
+                {form.department || "Department"}
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5" />

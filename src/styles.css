@@ -9,6 +9,12 @@
     background-color: #f8fafc;
   }
 
+  html.dark {
+    color: #e2e8f0;
+    background-color: #0b1120;
+    color-scheme: dark;
+  }
+
   h1,
   h2,
   h3,
@@ -20,11 +26,70 @@
   }
 }
 
+/* Clean dark mode surface & text overrides (Light remains default) */
+html.dark body,
+html.dark .bg-canvas {
+  background-color: #0b1120 !important;
+  color: #e2e8f0;
+}
+
+html.dark .bg-surface,
+html.dark .bg-white {
+  background-color: #111827 !important;
+}
+
+html.dark .bg-canvas\/50,
+html.dark .bg-canvas\/60,
+html.dark .bg-canvas\/70,
+html.dark .bg-canvas\/80,
+html.dark .bg-canvas\/40 {
+  background-color: #1e293b !important;
+}
+
+html.dark .bg-surface\/95 {
+  background-color: rgba(17, 24, 39, 0.95) !important;
+}
+
+html.dark .border-line,
+html.dark .border-line-subtle {
+  border-color: #1e293b !important;
+}
+
+html.dark .text-ink,
+html.dark .text-navy {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-ink-muted {
+  color: #94a3b8 !important;
+}
+
+html.dark .text-ink-subtle {
+  color: #64748b !important;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+
+html.dark .bg-brand-soft {
+  background-color: rgba(81, 69, 205, 0.22) !important;
+}
+
+html.dark .hover\:bg-canvas:hover,
+html.dark .hover\:bg-canvas\/60:hover,
+html.dark .hover\:bg-canvas\/80:hover {
+  background-color: #1e293b !important;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle custom scrollbars for tables and boards */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

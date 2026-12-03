@@ -29,6 +29,7 @@ export function AuthPage({ mode = "login" }) {
     email: "",
     password: "",
     role: "candidate",
+    companyName: "",
   });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
@@ -62,6 +63,7 @@ export function AuthPage({ mode = "login" }) {
           email: form.email.trim(),
           password: form.password,
           role: form.role,
+          companyName: form.role !== "candidate" ? form.companyName.trim() : "",
         });
         toast.success("Account created", "You can now sign in with your credentials.");
         navigate("/login");
@@ -222,14 +224,34 @@ export function AuthPage({ mode = "login" }) {
             />
 
             {isRegister && (
-              <SelectField
-                label="Account role"
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
-              >
-                <option value="candidate">Candidate — Browse & apply for roles</option>
-                <option value="hr">HR Recruiter — Manage jobs & hiring</option>
-              </SelectField>
+              <>
+                <SelectField
+                  label="Account role"
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value })}
+                >
+                  <option value="candidate">
+                    Candidate — Browse & apply for roles
+                  </option>
+                  <option value="company_admin">
+                    Company Admin — Manage workspace & hiring
+                  </option>
+                  <option value="hr">
+                    HR Recruiter — Manage jobs & hiring
+                  </option>
+                </SelectField>
+                {form.role !== "candidate" && (
+                  <InputField
+                    label="Company / Workspace name"
+                    hint="Optional — creates an isolated organization workspace"
+                    placeholder="Acme Talent Corp"
+                    value={form.companyName}
+                    onChange={(e) =>
+                      setForm({ ...form, companyName: e.target.value })
+                    }
+                  />
+                )}
+              </>
             )}
 
             <Button
@@ -250,6 +272,16 @@ export function AuthPage({ mode = "login" }) {
               className="font-semibold text-brand hover:underline"
             >
               {isRegister ? "Sign in" : "Create an account"}
+            </Link>
+          </p>
+
+          <p className="mt-2.5 text-center text-xs text-ink-muted">
+            Looking for open roles without signing in?{" "}
+            <Link
+              to="/careers"
+              className="font-semibold text-navy hover:text-brand hover:underline"
+            >
+              Explore Public Career Portal
             </Link>
           </p>
 
